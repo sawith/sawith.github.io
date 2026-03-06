@@ -1,0 +1,875 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getFirestore, collection, addDoc, onSnapshot, query, 
+  orderBy, serverTimestamp, deleteDoc, doc, getDocs
+} from 'firebase/firestore';
+import { 
+  getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken 
+} from 'firebase/auth';
+import { 
+  Globe, Building2, Monitor, Smartphone, Server, Users, 
+  CheckCircle2, XCircle, Share2, Circle, Star, Network, 
+  Zap, BookOpen, LayoutGrid, ClipboardCheck, RotateCcw, 
+  ChevronRight, ChevronLeft, Trophy, Wifi, Radio, Gamepad2, 
+  Rocket, Youtube, LogIn, ShieldCheck, User, List, Download,
+  Trash2, AlertTriangle, ExternalLink, MousePointer2, Cpu
+} from 'lucide-react';
+
+// --- Firebase Configuration ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'net-edu-m2';
+
+export default function App() {
+  const [currentView, setCurrentView] = useState('content');
+  const [user, setUser] = useState(null);
+  const [studentInfo, setStudentInfo] = useState(null);
+
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth Error", err);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-800 pb-12">
+      <nav className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+        <div className="max-w-6xl mx-auto px-6 flex justify-between items-center h-16">
+          <div className="flex items-center gap-2 font-bold text-indigo-800">
+            <div className="bg-indigo-600 p-1.5 rounded-lg text-white">
+              <Network className="w-5 h-5" />
+            </div>
+            <span className="text-xl tracking-tight font-black">NET-M2</span>
+          </div>
+          <div className="flex gap-1 md:gap-4 overflow-x-auto no-scrollbar">
+            <NavButton 
+              active={currentView === 'content'} 
+              onClick={() => setCurrentView('content')}
+              icon={<BookOpen className="w-4 h-4" />}
+              label="เรียนรู้"
+            />
+            <NavButton 
+              active={currentView === 'flashcard'} 
+              onClick={() => setCurrentView('flashcard')}
+              icon={<LayoutGrid className="w-4 h-4" />}
+              label="บัตรคำ"
+            />
+            <NavButton 
+              active={currentView === 'game'} 
+              onClick={() => setCurrentView('game')}
+              icon={<Gamepad2 className="w-4 h-4" />}
+              label="เกมเชื่อมต่อ"
+            />
+            <NavButton 
+              active={currentView === 'quiz'} 
+              onClick={() => setCurrentView('quiz')}
+              icon={<ClipboardCheck className="w-4 h-4" />}
+              label="ทดสอบ"
+            />
+            <NavButton 
+              active={currentView === 'teacher'} 
+              onClick={() => setCurrentView('teacher')}
+              icon={<ShieldCheck className="w-4 h-4" />}
+              label="ครู"
+            />
+          </div>
+        </div>
+      </nav>
+
+      <div className="transition-all duration-300">
+        {currentView === 'content' && <ContentView />}
+        {currentView === 'flashcard' && <FlashcardView />}
+        {currentView === 'game' && <NetworkGame />}
+        {currentView === 'quiz' && (
+          <QuizWrapper 
+            studentInfo={studentInfo} 
+            setStudentInfo={setStudentInfo} 
+            user={user} 
+          />
+        )}
+        {currentView === 'teacher' && <TeacherDashboard user={user} />}
+      </div>
+
+      <footer className="bg-slate-900 text-slate-400 py-10 text-center text-sm mt-12">
+        <div className="max-w-6xl mx-auto px-6">
+          <p className="font-bold text-slate-300 mb-2">บทเรียนวิชาเทคโนโลยี (วิทยาการคำนวณ) ชั้นมัธยมศึกษาปีที่ 2</p>
+          <p>© {new Date().getFullYear()} เครือข่ายคอมพิวเตอร์และการสื่อสารข้อมูล</p>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function NavButton({ active, onClick, icon, label }) {
+  return (
+    <button 
+      onClick={onClick}
+      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap ${
+        active 
+        ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200 scale-105' 
+        : 'text-slate-500 hover:bg-slate-100 hover:text-indigo-600'
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+// --- New Component: NetworkGame ---
+function NetworkGame() {
+  const [score, setScore] = useState(0);
+  const [gameOver, setGameOver] = useState(false);
+  const [currentLevel, setCurrentLevel] = useState(0);
+  const [selectedDevice, setSelectedDevice] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+
+  const levels = [
+    {
+      title: "ภารกิจที่ 1: การเชื่อมต่อพื้นฐาน",
+      description: "เลือกอุปกรณ์ที่ 'ฉลาดกว่า' และส่งข้อมูลได้ตรงจุด",
+      options: [
+        { id: 'hub', name: 'Hub', desc: 'ส่งข้อมูลกระจายหาทุกคน', isCorrect: false },
+        { id: 'switch', name: 'Switch', desc: 'ส่งข้อมูลเฉพาะคนที่เป็นปลายทาง', isCorrect: true },
+      ]
+    },
+    {
+      title: "ภารกิจที่ 2: เชื่อมต่อโลกกว้าง",
+      description: "อุปกรณ์ใดทำหน้าที่หาเส้นทางที่เร็วที่สุดไปยังอินเทอร์เน็ต?",
+      options: [
+        { id: 'modem', name: 'Modem', desc: 'แปลงสัญญาณดิจิทัล', isCorrect: false },
+        { id: 'router', name: 'Router', desc: 'หาเส้นทาง (Route) ที่ดีที่สุด', isCorrect: true },
+      ]
+    },
+    {
+      title: "ภารกิจที่ 3: ความปลอดภัย",
+      description: "ถ้าเราต้องการกันไม่ให้คนแปลกหน้าแฮกเครือข่ายเรา ต้องมีอะไร?",
+      options: [
+        { id: 'firewall', name: 'Firewall', desc: 'กำแพงกั้นข้อมูลที่ไม่ปลอดภัย', isCorrect: true },
+        { id: 'repeater', name: 'Repeater', desc: 'ขยายสัญญาณให้ไกลขึ้น', isCorrect: false },
+      ]
+    },
+    {
+      title: "ภารกิจที่ 4: เครือข่ายไร้สาย",
+      description: "อุปกรณ์ที่ปล่อยสัญญาณ Wi-Fi ให้เราเล่นมือถือได้เรียกว่า?",
+      options: [
+        { id: 'access-point', name: 'Access Point', desc: 'จุดกระจายสัญญาณไร้สาย', isCorrect: true },
+        { id: 'lan-card', name: 'LAN Card', desc: 'การ์ดสำหรับเสียบสายแลน', isCorrect: false },
+      ]
+    }
+  ];
+
+  const handleChoice = (option) => {
+    setSelectedDevice(option.id);
+    if (option.isCorrect) {
+      setFeedback('correct');
+      setScore(score + 25);
+      setTimeout(() => {
+        if (currentLevel + 1 < levels.length) {
+          setCurrentLevel(currentLevel + 1);
+          setSelectedDevice(null);
+          setFeedback(null);
+        } else {
+          setGameOver(true);
+        }
+      }, 1000);
+    } else {
+      setFeedback('wrong');
+      setTimeout(() => {
+        setFeedback(null);
+        setSelectedDevice(null);
+      }, 1000);
+    }
+  };
+
+  const restartGame = () => {
+    setScore(0);
+    setCurrentLevel(0);
+    setGameOver(false);
+    setSelectedDevice(null);
+    setFeedback(null);
+  };
+
+  if (gameOver) {
+    return (
+      <div className="max-w-2xl mx-auto py-16 px-6 text-center animate-in zoom-in-95">
+        <div className="bg-indigo-900 p-12 rounded-[3.5rem] shadow-2xl text-white border-8 border-indigo-800">
+          <Trophy className="w-20 h-20 text-yellow-400 mx-auto mb-6 animate-bounce" />
+          <h2 className="text-4xl font-black mb-2">จบภารกิจ!</h2>
+          <p className="text-indigo-300 text-lg mb-8 font-medium">คุณเข้าใจการทำงานของอุปกรณ์เครือข่ายเป็นอย่างดี</p>
+          <div className="text-6xl font-black text-yellow-300 mb-10">{score} <span className="text-2xl text-white">แต้ม</span></div>
+          <button onClick={restartGame} className="bg-white text-indigo-900 px-10 py-5 rounded-2xl font-black hover:bg-yellow-300 transition-all active:scale-95 shadow-xl">
+            เล่นอีกครั้ง
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto py-12 px-6 animate-in fade-in duration-500">
+      <div className="text-center mb-10">
+        <h2 className="text-4xl font-black text-slate-900 mb-2">Network Mission</h2>
+        <p className="text-indigo-600 font-bold uppercase tracking-widest text-xs flex items-center justify-center gap-2">
+          <Gamepad2 className="w-4 h-4" /> เลือกอุปกรณ์ให้ตรงกับภารกิจ
+        </p>
+      </div>
+
+      <div className="bg-white rounded-[3rem] p-8 md:p-12 shadow-2xl border border-slate-100">
+        {/* Game Stats */}
+        <div className="flex justify-between items-center mb-10 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center font-black">
+              {currentLevel + 1}
+            </div>
+            <span className="font-bold text-slate-600">เลเวล {currentLevel + 1} / {levels.length}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Zap className="w-5 h-5 text-yellow-500 fill-yellow-500" />
+            <span className="font-black text-indigo-600 text-xl">{score} แต้ม</span>
+          </div>
+        </div>
+
+        {/* Mission Content */}
+        <div className="text-center mb-12">
+          <h3 className="text-2xl font-black text-slate-800 mb-3">{levels[currentLevel].title}</h3>
+          <p className="text-slate-500 text-lg font-medium max-w-lg mx-auto leading-relaxed">{levels[currentLevel].description}</p>
+        </div>
+
+        {/* Device Selection Area */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {levels[currentLevel].options.map((opt) => (
+            <button
+              key={opt.id}
+              onClick={() => !feedback && handleChoice(opt)}
+              disabled={!!feedback}
+              className={`relative p-8 rounded-[2rem] border-4 transition-all duration-300 group ${
+                selectedDevice === opt.id
+                  ? (opt.isCorrect ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-rose-500 bg-rose-50 text-rose-800')
+                  : 'border-slate-100 bg-slate-50 hover:border-indigo-400 hover:bg-white hover:shadow-xl hover:-translate-y-1'
+              }`}
+            >
+              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto transition-colors ${
+                selectedDevice === opt.id ? (opt.isCorrect ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white') : 'bg-white text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white'
+              }`}>
+                {opt.id === 'hub' || opt.id === 'switch' ? <Network className="w-8 h-8" /> : 
+                 opt.id === 'router' || opt.id === 'modem' ? <Wifi className="w-8 h-8" /> : 
+                 opt.id === 'firewall' ? <ShieldCheck className="w-8 h-8" /> : <Radio className="w-8 h-8" />}
+              </div>
+              <h4 className="text-2xl font-black mb-2">{opt.name}</h4>
+              <p className="text-sm font-medium opacity-70">{opt.desc}</p>
+
+              {/* Feedback Icons */}
+              {selectedDevice === opt.id && (
+                <div className="absolute top-4 right-4">
+                  {opt.isCorrect ? (
+                    <div className="bg-emerald-100 text-emerald-600 p-2 rounded-full"><CheckCircle2 className="w-6 h-6" /></div>
+                  ) : (
+                    <div className="bg-rose-100 text-rose-600 p-2 rounded-full"><XCircle className="w-6 h-6" /></div>
+                  )}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --- Rest of the existing components (QuizWrapper, StudentRegistration, etc.) ---
+function QuizWrapper({ studentInfo, setStudentInfo, user }) {
+  if (!studentInfo) {
+    return <StudentRegistration onRegister={setStudentInfo} />;
+  }
+  return <QuizView studentInfo={studentInfo} user={user} onExit={() => setStudentInfo(null)} />;
+}
+
+function StudentRegistration({ onRegister }) {
+  const [formData, setFormData] = useState({ name: '', studentId: '' });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (formData.name && formData.studentId) {
+      onRegister(formData);
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto py-20 px-6 animate-in fade-in zoom-in-95 duration-500">
+      <div className="bg-white p-10 rounded-[2.5rem] shadow-2xl border border-slate-100">
+        <div className="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mb-6 text-indigo-600">
+          <User className="w-8 h-8" />
+        </div>
+        <h2 className="text-3xl font-black text-slate-800 mb-2">เข้าสู่บททดสอบ</h2>
+        <p className="text-slate-500 mb-8 font-medium">กรุณากรอกข้อมูลเพื่อบันทึกคะแนน</p>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-black uppercase text-slate-400 mb-2 ml-1">ชื่อ-นามสกุล</label>
+            <input 
+              required
+              type="text" 
+              className="w-full px-5 py-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none transition-all font-bold"
+              placeholder="เด็กชาย เรียนดี"
+              value={formData.name}
+              onChange={(e) => setFormData({...formData, name: e.target.value})}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-black uppercase text-slate-400 mb-2 ml-1">เลขประจำตัว</label>
+            <input 
+              required
+              type="text" 
+              className="w-full px-5 py-4 rounded-2xl bg-slate-50 border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none transition-all font-bold"
+              placeholder="12345"
+              value={formData.studentId}
+              onChange={(e) => setFormData({...formData, studentId: e.target.value})}
+            />
+          </div>
+          <button type="submit" className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-black shadow-xl shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition-all mt-4">
+            เริ่มทำแบบทดสอบ
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function TeacherDashboard({ user }) {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [password, setPassword] = useState('');
+  const [scores, setScores] = useState([]);
+  const [error, setError] = useState('');
+  const [showConfirmDelete, setShowConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (isLoggedIn && user) {
+      const scoresCollection = collection(db, 'artifacts', appId, 'public', 'data', 'quiz_scores');
+      const unsubscribe = onSnapshot(scoresCollection, (snapshot) => {
+        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const sortedData = data.sort((a, b) => {
+          const timeA = a.timestamp?.seconds || 0;
+          const timeB = b.timestamp?.seconds || 0;
+          return timeB - timeA;
+        });
+        setScores(sortedData);
+      }, (err) => {
+        console.error("Firestore Permission/Error", err);
+      });
+      return () => unsubscribe();
+    }
+  }, [isLoggedIn, user]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (password === 'teacher123') {
+      setIsLoggedIn(true);
+      setError('');
+    } else {
+      setError('รหัสผ่านไม่ถูกต้อง');
+    }
+  };
+
+  const clearAllScores = async () => {
+    if (!user) return;
+    setIsDeleting(true);
+    try {
+      const scoresCollection = collection(db, 'artifacts', appId, 'public', 'data', 'quiz_scores');
+      const snapshot = await getDocs(scoresCollection);
+      const deletePromises = snapshot.docs.map(document => 
+        deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'quiz_scores', document.id))
+      );
+      await Promise.all(deletePromises);
+      setShowConfirmDelete(false);
+    } catch (err) {
+      console.error("Error deleting scores:", err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  if (!isLoggedIn) {
+    return (
+      <div className="max-w-md mx-auto py-20 px-6 animate-in fade-in duration-500">
+        <div className="bg-slate-900 p-10 rounded-[2.5rem] shadow-2xl text-white">
+          <div className="w-16 h-16 bg-white/10 rounded-2xl flex items-center justify-center mb-6 text-indigo-400">
+            <LogIn className="w-8 h-8" />
+          </div>
+          <h2 className="text-3xl font-black mb-2">สำหรับคุณครู</h2>
+          <p className="text-slate-400 mb-8 font-medium">กรุณาใส่รหัสผ่านเพื่อเข้าดูระบบคะแนน</p>
+          <form onSubmit={handleLogin} className="space-y-4">
+            <input 
+              type="password" 
+              className="w-full px-5 py-4 rounded-2xl bg-white/5 border-2 border-white/10 focus:border-indigo-500 outline-none transition-all font-bold text-white"
+              placeholder="รหัสผ่านเข้าถึงข้อมูล"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {error && <p className="text-red-400 text-xs font-bold px-2">{error}</p>}
+            <button type="submit" className="w-full py-5 bg-indigo-500 text-white rounded-2xl font-black shadow-xl hover:bg-indigo-600 transition-all">
+              Login เข้าสู่ระบบ
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto py-12 px-6 animate-in fade-in duration-700">
+      {showConfirmDelete && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-6">
+          <div className="bg-white rounded-[2rem] p-8 max-sm w-full shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mb-6">
+              <AlertTriangle className="w-8 h-8" />
+            </div>
+            <h3 className="text-2xl font-black text-slate-800 mb-2">ยืนยันการลบข้อมูล?</h3>
+            <p className="text-slate-500 font-medium mb-8 leading-relaxed">
+              คะแนนของนักเรียนทั้งหมดจะถูกลบออกถาวรและไม่สามารถกู้คืนได้ คุณแน่ใจหรือไม่?
+            </p>
+            <div className="flex flex-col gap-3">
+              <button 
+                disabled={isDeleting}
+                onClick={clearAllScores}
+                className="w-full py-4 bg-rose-600 text-white rounded-xl font-black hover:bg-rose-700 transition-all disabled:opacity-50"
+              >
+                {isDeleting ? 'กำลังลบ...' : 'ยืนยัน ลบทั้งหมด'}
+              </button>
+              <button 
+                disabled={isDeleting}
+                onClick={() => setShowConfirmDelete(false)}
+                className="w-full py-4 bg-slate-100 text-slate-600 rounded-xl font-black hover:bg-slate-200 transition-all"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+        <div>
+          <h2 className="text-4xl font-black text-slate-900">รายงานคะแนนนักเรียน</h2>
+          <p className="text-slate-500 font-bold uppercase tracking-widest text-xs mt-1">สรุปข้อมูลแบบทดสอบทั้งหมด</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button 
+            onClick={() => scores.length > 0 && setShowConfirmDelete(true)} 
+            className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all text-sm ${
+              scores.length > 0 
+              ? 'bg-rose-50 text-rose-600 border border-rose-100 hover:bg-rose-100' 
+              : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-50'
+            }`}
+          >
+            <Trash2 className="w-4 h-4" /> ล้างข้อมูลทั้งหมด
+          </button>
+          <button onClick={() => window.print()} className="flex items-center gap-2 bg-white border border-slate-200 px-6 py-3 rounded-xl font-bold hover:bg-slate-50 transition-all text-sm">
+            <Download className="w-4 h-4" /> พิมพ์รายงาน
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-[2.5rem] shadow-xl border border-slate-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-100">
+                <th className="px-8 py-5 text-xs font-black uppercase text-slate-400 tracking-widest">ลำดับ</th>
+                <th className="px-8 py-5 text-xs font-black uppercase text-slate-400 tracking-widest">รหัสประจำตัว</th>
+                <th className="px-8 py-5 text-xs font-black uppercase text-slate-400 tracking-widest">ชื่อ-นามสกุล</th>
+                <th className="px-8 py-5 text-xs font-black uppercase text-slate-400 tracking-widest">คะแนน</th>
+                <th className="px-8 py-5 text-xs font-black uppercase text-slate-400 tracking-widest">เวลาที่บันทึก</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {scores.map((s, idx) => (
+                <tr key={s.id} className="hover:bg-slate-50 transition-colors">
+                  <td className="px-8 py-5 font-bold text-slate-400">{idx + 1}</td>
+                  <td className="px-8 py-5 font-black text-indigo-600">{s.studentId}</td>
+                  <td className="px-8 py-5 font-bold text-slate-700">{s.name}</td>
+                  <td className="px-8 py-5">
+                    <span className="bg-indigo-100 text-indigo-700 px-3 py-1 rounded-lg font-black">{s.score} / {s.total}</span>
+                  </td>
+                  <td className="px-8 py-5 text-xs font-bold text-slate-400">
+                    {s.timestamp?.toDate().toLocaleString('th-TH') || 'กำลังประมวลผล...'}
+                  </td>
+                </tr>
+              ))}
+              {scores.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="px-8 py-20 text-center text-slate-400 font-bold">ยังไม่มีข้อมูลคะแนนในระบบ</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ContentView() {
+  const coverageData = [
+    { id: 'wan', title: 'WAN', subtitle: 'ระดับโลก', description: 'เหมือนทางหลวงระหว่างประเทศ เชื่อมต่อคอมพิวเตอร์ทั่วโลกเข้าด้วยกันผ่านดาวเทียมหรือสายเคเบิลใต้น้ำ', icon: <Globe className="w-10 h-10 text-blue-500" />, color: 'from-blue-50 to-indigo-50 border-blue-100' },
+    { id: 'man', title: 'MAN', subtitle: 'ระดับเมือง', description: 'เหมือนถนนหลักในจังหวัด เชื่อมต่อตึกหรือสำนักงานที่อยู่ภายในเมืองเดียวกันเข้าด้วยกัน', icon: <Building2 className="w-10 h-10 text-purple-500" />, color: 'from-purple-50 to-pink-50 border-purple-100' },
+    { id: 'lan', title: 'LAN', subtitle: 'ระดับอาคาร', description: 'เหมือนทางเดินในบ้านหรือโรงเรียน เชื่อมต่อคอมพิวเตอร์ในพื้นที่ใกล้ๆ กัน เช่น ห้องเรียน หรือที่บ้าน', icon: <Monitor className="w-10 h-10 text-emerald-500" />, color: 'from-emerald-50 to-teal-50 border-emerald-100' },
+    { id: 'pan', title: 'PAN', subtitle: 'ระดับบุคคล', description: 'เหมือนหูฟังไร้สายเชื่อมกับมือถือ เป็นเครือข่ายส่วนตัวระยะใกล้มากเพื่อใช้งานคนเดียว', icon: <Smartphone className="w-10 h-10 text-orange-500" />, color: 'from-orange-50 to-yellow-50 border-orange-100' }
+  ];
+
+  const topologyData = [
+    { name: 'แบบบัส (Bus)', icon: <Share2 />, desc: 'เชื่อมต่อกับสายหลักสายเดียวเหมือนรถเมล์ที่วิ่งผ่านป้ายต่างๆ' },
+    { name: 'แบบดาว (Star)', icon: <Star />, desc: 'ทุกคนเชื่อมต่อเข้าหาจุดศูนย์กลาง เหมือนพระอาทิตย์ที่มีรัศมีกระจายออกไป' },
+    { name: 'แบบวงแหวน (Ring)', icon: <Circle />, desc: 'ส่งข้อมูลวนเป็นวงกลมในทิศทางเดียวเหมือนการส่งของต่อกันเป็นวงกลม' },
+    { name: 'แบบเมช (Mesh)', icon: <Network />, desc: 'ทุกเครื่องมีสายเชื่อมถึงกันหมด เหมือนใยแมงมุมที่แข็งแรงที่สุด' }
+  ];
+
+  return (
+    <div className="animate-in fade-in duration-700">
+      <header className="bg-indigo-600 text-white pt-16 pb-24 px-6 relative overflow-hidden">
+        <div className="absolute top-0 left-0 w-full h-full opacity-10">
+          <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path d="M0 100 C 20 0 50 0 100 100 Z" fill="white" />
+          </svg>
+        </div>
+        <div className="max-w-6xl mx-auto relative z-10 text-center">
+          <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md px-4 py-2 rounded-full mb-6 border border-white/30">
+            <Rocket className="w-4 h-4 text-yellow-300" />
+            <span className="text-xs font-black uppercase tracking-widest">Level: มัธยมศึกษาปีที่ 2</span>
+          </div>
+          <h1 className="text-5xl md:text-7xl font-black mb-6 tracking-tighter">
+            โลกแห่งการ <br/> <span className="text-yellow-300">เชื่อมต่อ</span>
+          </h1>
+          <p className="text-indigo-100 text-lg md:text-xl max-w-2xl mx-auto font-medium">
+            เรียนรู้วิธีการที่คอมพิวเตอร์ "คุยกัน" ผ่านเครือข่าย ตั้งแต่ระดับมือถือไปจนถึงระดับโลก!
+          </p>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-6 -mt-12 space-y-20 relative z-20">
+        <div className="bg-white rounded-[2.5rem] p-8 md:p-12 shadow-2xl shadow-indigo-200/50 border border-indigo-50 flex flex-col md:flex-row items-center gap-10">
+          <div className="w-24 h-24 md:w-32 md:h-32 bg-indigo-100 rounded-3xl flex items-center justify-center flex-shrink-0 animate-bounce">
+            <Zap className="w-12 h-12 text-indigo-600 fill-indigo-600" />
+          </div>
+          <div>
+            <h2 className="text-3xl font-black text-slate-800 mb-4">เครือข่ายคอมพิวเตอร์คืออะไร?</h2>
+            <p className="text-slate-600 text-lg leading-relaxed">
+              เปรียบเสมือน <strong>"กลุ่มเพื่อน"</strong> ที่มาจับมือกันเพื่อแบ่งปันขนมหรือคุยกัน คอมพิวเตอร์ก็เช่นกัน! พวกเขาเชื่อมต่อกันเพื่อส่งไฟล์ข้อมูล (รูปภาพ, วิดีโอ) หรือแชร์ทรัพยากร (เช่น เครื่องพิมพ์ หรืออินเทอร์เน็ต) ร่วมกันนั่นเอง
+            </p>
+          </div>
+        </div>
+
+        <section>
+          <SectionHeader number="V" title="ห้องเรียนวิดีโอ (Video Learning)" subtitle="ดูและฟังให้เข้าใจง่ายขึ้น" />
+          <div className="bg-white rounded-[3rem] p-8 md:p-12 shadow-xl border-4 border-slate-50 overflow-hidden group">
+            <div className="flex flex-col md:flex-row items-center justify-between gap-8">
+              <div className="flex items-center gap-6">
+                <div className="w-20 h-20 bg-red-50 rounded-[1.5rem] flex items-center justify-center text-red-600 group-hover:scale-110 transition-transform duration-500">
+                  <Youtube className="w-10 h-10" />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-black text-slate-800 mb-1">สื่อการเรียนรู้ เครือข่ายคอมพิวเตอร์</h3>
+                  <p className="text-slate-500 font-medium tracking-tight">ทำความเข้าใจโครงสร้างและการเชื่อมต่อผ่านคลิปวิดีโอสรุปเนื้อหา</p>
+                </div>
+              </div>
+              <a 
+                href="https://www.youtube.com/watch?v=mi4HgrKdqBM" 
+                target="_blank" 
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-3 bg-red-600 text-white hover:bg-red-700 px-8 py-5 rounded-2xl font-black transition-all shadow-xl shadow-red-100 active:scale-95 whitespace-nowrap"
+              >
+                <span>รับชมบน YouTube</span>
+                <ExternalLink className="w-5 h-5" />
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <SectionHeader number="1" title="ขนาดของเครือข่าย (Network Size)" subtitle="แบ่งตามพื้นที่การใช้งาน" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {coverageData.map((item) => (
+              <div key={item.id} className={`p-8 rounded-[2rem] border-2 ${item.color.split(' ')[2]} bg-gradient-to-br ${item.color.split(' ')[0]} ${item.color.split(' ')[1]} shadow-sm hover:scale-105 transition-all duration-300`}>
+                <div className="bg-white w-16 h-16 rounded-2xl shadow-sm flex items-center justify-center mb-6">{item.icon}</div>
+                <h3 className="text-2xl font-black mb-1 text-slate-800">{item.title}</h3>
+                <p className="text-sm font-bold text-indigo-600 mb-4 uppercase tracking-wider">{item.subtitle}</p>
+                <p className="text-slate-600 text-sm leading-relaxed font-medium">{item.description}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <SectionHeader number="2" title="บทบาทหน้าที่ (Network Roles)" subtitle="ใครทำหน้าที่อะไรในเครือข่าย?" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="bg-blue-600 text-white p-10 rounded-[3rem] shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-125 transition-transform">
+                <Server className="w-32 h-32" />
+              </div>
+              <h3 className="text-3xl font-black mb-4">Client-Server</h3>
+              <p className="mb-6 font-medium text-blue-100">มี <strong>"เครื่องแม่ข่าย" (Server)</strong> เป็นเจ้านายคอยให้บริการ และ <strong>"เครื่องลูกข่าย" (Client)</strong> เป็นผู้มารับบริการ</p>
+            </div>
+            <div className="bg-slate-800 text-white p-10 rounded-[3rem] shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-125 transition-transform">
+                <Users className="w-32 h-32" />
+              </div>
+              <h3 className="text-3xl font-black mb-4">Peer-to-Peer</h3>
+              <p className="mb-6 font-medium text-slate-300">ทุกคน <strong>"เท่าเทียมกัน"</strong> ไม่มีใครเป็นเจ้านาย ผลัดกันรับและส่งข้อมูลกันเองโดยตรง</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-white rounded-[3rem] p-10 md:p-16 border border-slate-200 shadow-sm">
+          <SectionHeader number="3" title="รูปร่างของเครือข่าย (Topology)" subtitle="จัดวางเครื่องคอมพิวเตอร์แบบไหนดี?" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {topologyData.map((topo, idx) => (
+              <div key={idx} className="group p-6 rounded-3xl bg-slate-50 border border-slate-100 hover:bg-indigo-600 hover:text-white transition-all cursor-default text-center sm:text-left">
+                <div className="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center mb-6 text-indigo-600 group-hover:scale-110 transition-transform mx-auto sm:mx-0">
+                  {topo.icon}
+                </div>
+                <h4 className="text-xl font-black mb-3">{topo.name}</h4>
+                <p className="text-xs opacity-80 leading-relaxed group-hover:opacity-100">{topo.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function SectionHeader({ number, title, subtitle }) {
+  return (
+    <div className="mb-10">
+      <div className="flex items-center gap-3 mb-2">
+        <span className="bg-indigo-600 text-white w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm">{number}</span>
+        <span className="text-indigo-600 font-black uppercase tracking-widest text-xs">{subtitle}</span>
+      </div>
+      <h2 className="text-4xl font-black text-slate-900 tracking-tight">{title}</h2>
+    </div>
+  );
+}
+
+function FlashcardView() {
+  const cards = [
+    { q: "เครือข่ายระดับโลก (Worldwide) เรียกว่าอะไร?", a: "WAN (Wide Area Network)" },
+    { q: "Topology ที่เชื่อมต่อเหมือนวงกลมและส่งข้อมูลทิศทางเดียว?", a: "แบบวงแหวน (Ring Topology)" },
+    { q: "อุปกรณ์ใดที่ฉลาดกว่า Hub และเลือกส่งข้อมูลเฉพาะเครื่องปลายทาง?", a: "Switch (สวิตช์)" },
+    { q: "LAN ย่อมาจากอะไร?", a: "Local Area Network" },
+    { q: "เครือข่าย Bluetooth จัดเป็นเครือข่ายประเภทใด?", a: "PAN (Personal Area Network)" },
+    { q: "คอมพิวเตอร์ที่รอรับบริการจาก Server เรียกว่าอะไร?", a: "Client (เครื่องลูกข่าย)" },
+    { q: "Topology แบบใดที่ล่มได้ยากที่สุดเพราะมีสายเชื่อมถึงกันหมด?", a: "แบบเมช (Mesh Topology)" },
+    { q: "เครือข่ายระดับจังหวัดที่เชื่อม LAN หลายที่เข้าด้วยกัน?", a: "MAN (Metropolitan Area Network)" },
+    { q: "สายเชื่อมต่อชนิดใดส่งข้อมูลได้เร็วที่สุดในปัจจุบัน?", a: "สายใยแก้วนำแสง (Fiber Optic)" },
+    { q: "เครื่องที่ทำหน้าที่ให้บริการข้อมูลในเครือข่ายเรียกว่า?", a: "Server (เครื่องแม่ข่าย)" }
+  ];
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isFlipped, setIsFlipped] = useState(false);
+
+  const nextCard = () => { setIsFlipped(false); setTimeout(() => setCurrentIndex((prev) => (prev + 1) % cards.length), 150); };
+  const prevCard = () => { setIsFlipped(false); setTimeout(() => setCurrentIndex((prev) => (prev - 1 + cards.length) % cards.length), 150); };
+
+  return (
+    <div className="max-w-2xl mx-auto px-6 py-16 animate-in slide-in-from-bottom-8 duration-500">
+      <div className="text-center mb-10">
+        <h2 className="text-4xl font-black text-slate-900 mb-2">บัตรคำจำแม่น</h2>
+        <p className="text-indigo-600 font-bold uppercase tracking-widest text-xs">แตะบัตรเพื่อดูเฉลย • ใบที่ {currentIndex + 1} จาก {cards.length}</p>
+      </div>
+
+      <div 
+        className="relative h-96 w-full cursor-pointer perspective-1000"
+        onClick={() => setIsFlipped(!isFlipped)}
+      >
+        <div className={`relative w-full h-full transition-all duration-700 preserve-3d shadow-2xl rounded-[3rem] ${isFlipped ? 'rotate-y-180' : ''}`}>
+          <div className="absolute inset-0 backface-hidden bg-white rounded-[3rem] border-4 border-indigo-100 flex flex-col items-center justify-center p-12 text-center">
+            <p className="text-3xl font-black text-slate-800">{cards[currentIndex].q}</p>
+            <div className="absolute bottom-8 text-slate-300 font-bold text-xs flex items-center gap-2">คลิกเพื่อพลิก <RotateCcw className="w-4 h-4" /></div>
+          </div>
+          <div className="absolute inset-0 backface-hidden rotate-y-180 bg-indigo-600 rounded-[3rem] flex flex-col items-center justify-center p-12 text-center text-white shadow-inner">
+            <p className="text-4xl font-black leading-tight drop-shadow-md">{cards[currentIndex].a}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex justify-between items-center mt-12 px-10">
+        <button onClick={prevCard} className="p-4 bg-white border border-slate-200 rounded-2xl hover:bg-indigo-50 shadow-sm transition-all active:scale-90"><ChevronLeft className="w-8 h-8 text-indigo-600" /></button>
+        <div className="h-2 w-full mx-8 bg-slate-200 rounded-full overflow-hidden">
+          <div className="h-full bg-indigo-500 transition-all duration-300" style={{ width: `${((currentIndex + 1) / cards.length) * 100}%` }}></div>
+        </div>
+        <button onClick={nextCard} className="p-4 bg-white border border-slate-200 rounded-2xl hover:bg-indigo-50 shadow-sm transition-all active:scale-90"><ChevronRight className="w-8 h-8 text-indigo-600" /></button>
+      </div>
+      <style>{`
+        .perspective-1000 { perspective: 1000px; }
+        .preserve-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+      `}</style>
+    </div>
+  );
+}
+
+function QuizView({ studentInfo, user, onExit }) {
+  const questions = [
+    { 
+      q: "การเชื่อมต่อหูฟัง Bluetooth กับสมาร์ทโฟน จัดเป็นเครือข่ายประเภทใด?", 
+      options: ["PAN (ระดับบุคคล)", "LAN (ระดับท้องถิ่น)", "MAN (ระดับเมือง)", "WAN (ระดับโลก)"], 
+      correct: 0 
+    },
+    { 
+      q: "หากต้องการเชื่อมต่อคอมพิวเตอร์ในห้องเรียน 1 ห้อง โดยใช้สายเคเบิลเชื่อมต่อเข้ากับอุปกรณ์กลาง (Switch) ควรใช้รูปร่างเครือข่ายแบบใด?", 
+      options: ["แบบบัส (Bus)", "แบบดาว (Star)", "แบบวงแหวน (Ring)", "แบบเมช (Mesh)"], 
+      correct: 1 
+    },
+    { 
+      q: "ข้อใดคือลักษณะเด่นของสถาปัตยกรรมแบบ Peer-to-Peer?", 
+      options: ["มีเครื่อง Server ให้บริการเพียงอย่างเดียว", "เครื่องลูกข่ายรอรับบริการจากเครื่องแม่ข่าย", "ทุกเครื่องในเครือข่ายมีความเท่าเทียมกัน", "ต้องการความปลอดภัยสูงมาก"], 
+      correct: 2 
+    },
+    { 
+      q: "เครือข่ายระดับจังหวัดที่เชื่อมโยงสำนักงานในเขตเมืองเดียวกัน เรียกว่าอะไร?", 
+      options: ["PAN", "LAN", "MAN", "WAN"], 
+      correct: 2 
+    },
+    { 
+      q: "ข้อใดคือข้อเสียหลักของรูปร่างเครือข่ายแบบวงแหวน (Ring)?", 
+      options: ["ถ้าสายส่งสัญญาณขาดจุดเดียว ระบบล่มทั้งหมด", "ติดตั้งได้ยากที่สุด", "ใช้สายสัญญาณปริมาณมากที่สุด", "ข้อมูลมักจะชนกันบ่อย"], 
+      correct: 0 
+    },
+    { 
+      q: "อุปกรณ์ใดมีหน้าที่เลือกเส้นทางที่เหมาะสมที่สุดในการส่งข้อมูลผ่านเครือข่าย?", 
+      options: ["Hub", "Switch", "Router", "Modem"], 
+      correct: 2 
+    },
+    { 
+      q: "ระบบธนาคารที่เชื่อมต่อสาขาทั้งประเทศเข้าด้วยกัน ใช้เครือข่ายประเภทใด?", 
+      options: ["PAN", "LAN", "MAN", "WAN"], 
+      correct: 3 
+    },
+    { 
+      q: "ตัวกลางสื่อสารชนิดใดที่ใช้แสงในการส่งข้อมูลและมีความเร็วสูงที่สุดในปัจจุบัน?", 
+      options: ["สายคู่บิดเกลียว (UTP)", "สายใยแก้วนำแสง (Fiber Optic)", "คลื่นวิทยุ (Wi-Fi)", "สายโคแอกเชียล (Coaxial)"], 
+      correct: 1 
+    },
+    { 
+      q: "ถ้านักเรียนต้องการเชื่อมต่อคอมพิวเตอร์ทุกเครื่องให้ถึงกันหมดเพื่อความเสถียรสูงสุด (Redundancy) ต้องเลือกแบบใด?", 
+      options: ["แบบบัส", "แบบดาว", "แบบวงแหวน", "แบบเมช"], 
+      correct: 3 
+    },
+    { 
+      q: "คอมพิวเตอร์ที่ทำหน้าที่คอย 'ร้องขอ' บริการจากเครื่อง Server เรียกว่าอะไร?", 
+      options: ["Host", "Client", "Node", "Gateway"], 
+      correct: 1 
+    }
+  ];
+
+  const [currentQ, setCurrentQ] = useState(0);
+  const [score, setScore] = useState(0);
+  const [showResult, setShowResult] = useState(false);
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const saveScoreToFirestore = async (finalScore) => {
+    if (!user) return;
+    setSaving(true);
+    try {
+      const scoresCollection = collection(db, 'artifacts', appId, 'public', 'data', 'quiz_scores');
+      await addDoc(scoresCollection, {
+        name: studentInfo.name,
+        studentId: studentInfo.studentId,
+        score: finalScore,
+        total: questions.length,
+        timestamp: serverTimestamp()
+      });
+    } catch (err) {
+      console.error("Save score error:", err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAnswer = (idx) => {
+    setSelectedOption(idx);
+    const isCorrect = idx === questions[currentQ].correct;
+    const newScore = isCorrect ? score + 1 : score;
+    if (isCorrect) setScore(newScore);
+    
+    setTimeout(() => {
+      if (currentQ + 1 < questions.length) {
+        setCurrentQ(currentQ + 1);
+        setSelectedOption(null);
+      } else {
+        setShowResult(true);
+        saveScoreToFirestore(newScore);
+      }
+    }, 500);
+  };
+
+  if (showResult) return (
+    <div className="max-w-xl mx-auto py-20 px-6 text-center animate-in zoom-in-95 duration-500">
+      <div className="bg-white p-12 rounded-[3.5rem] shadow-2xl border border-indigo-50 relative">
+        <div className="absolute -top-10 left-1/2 transform -translate-x-1/2">
+          <div className="bg-yellow-400 p-6 rounded-full shadow-lg border-8 border-white">
+            <Trophy className="w-12 h-12 text-white fill-white" />
+          </div>
+        </div>
+        <h2 className="text-3xl font-black text-slate-800 mb-2 mt-8">เก่งมาก! {studentInfo.name}</h2>
+        <div className="text-9xl font-black text-indigo-600 mb-6">{score}</div>
+        <p className="text-xl font-bold text-slate-500 mb-10">จากทั้งหมด {questions.length} คะแนน</p>
+        <button onClick={onExit} className="w-full bg-indigo-600 text-white px-8 py-5 rounded-2xl font-black hover:bg-indigo-700 transition-all shadow-xl active:scale-95">กลับหน้าหลัก</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-3xl mx-auto px-6 py-16 animate-in fade-in slide-in-from-bottom-12 duration-700">
+      <div className="bg-white rounded-[3rem] p-10 md:p-16 border-4 border-slate-50 shadow-2xl">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-12 gap-4">
+          <div className="flex items-center gap-3">
+             <div className="w-10 h-10 bg-indigo-600 text-white rounded-full flex items-center justify-center font-black">{currentQ + 1}</div>
+             <div>
+                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">ผู้ทดสอบ: {studentInfo.name}</p>
+                <p className="text-xs font-bold text-indigo-600">ข้อที่ {currentQ + 1} จาก {questions.length}</p>
+             </div>
+          </div>
+          <div className="w-full sm:w-32 h-2 bg-slate-100 rounded-full overflow-hidden">
+             <div className="h-full bg-indigo-500 transition-all duration-500" style={{ width: `${((currentQ + 1) / questions.length) * 100}%` }}></div>
+          </div>
+        </div>
+        <h3 className="text-2xl md:text-3xl font-black text-slate-800 mb-12 leading-tight">{questions[currentQ].q}</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {questions[currentQ].options.map((opt, i) => (
+            <button
+              key={i}
+              onClick={() => handleAnswer(i)}
+              disabled={selectedOption !== null}
+              className={`text-left p-6 rounded-2xl border-2 transition-all duration-300 font-bold ${
+                selectedOption === i 
+                ? (i === questions[currentQ].correct ? 'border-emerald-500 bg-emerald-50 text-emerald-700 scale-95' : 'border-rose-500 bg-rose-50 text-rose-700 scale-95')
+                : (selectedOption !== null && i === questions[currentQ].correct ? 'border-emerald-500 bg-emerald-50' : 'border-slate-100 bg-slate-50 hover:border-indigo-500 hover:bg-white')
+              }`}
+            >
+              <span className="text-indigo-600 mr-3">{String.fromCharCode(64 + (i+1))}.</span> {opt}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
